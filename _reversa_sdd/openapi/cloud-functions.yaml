@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: Gestão Financeira AC-4 — Cloud Functions v2 API
+  version: 1.0.0
+  description: |
+    Especificação OpenAPI extraída por engenharia reversa (Reversa Writer) de
+    `functions/index.js` e `functions/src/whatsappAgent.js`, atualizada após validação
+    do stakeholder (`questions.md`). O endpoint `GET /calendar/{userId}/{token}` foi
+    incorporado como contrato requerido para implementação no backend (🟢).
+servers:
+  - url: https://us-central1-controle-contas-ac4.cloudfunctions.net
+    description: Firebase Cloud Functions v2 (região us-central1)
+paths:
+  /asaasWebhook:
+    post:
+      summary: Recebe webhooks de confirmação de pagamento do Asaas 🟢
+      description: |
+        Processa `PAYMENT_RECEIVED` e `PAYMENT_CONFIRMED`.
+        Requisito de segurança validado (`questions.md#pergunta-4`): validar header `asaas-access-token` na entrada (🟢).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AsaasWebhookPayload'
+      responses:
+        '200':
+          description: Evento processado ou ignorado com sucesso
+        '404':
+          description: Usuário não encontrado pelo e-mail (dispara alerta WhatsApp ao admin)
+        '500':
+          description: Erro interno ao processar webhook
+
+  /whatsappAgentWebhook:
+    post:
+      summary: Webhook do agente conversacional WhatsApp (Evolution API) 🟢
+      description: |
+        Processa eventos `messages.upsert` (texto, áudio e imagem) via OpenRouter.
+        Ignora `fromMe` e grupos (`@g.us`) e bloqueia plano `basic`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvolutionWebhookPayload'
+      responses:
+        '200':
+          description: Mensagem processada ou ignorada
+        '500':
+          description: Erro interno no processamento do agente
+
+  /whatsappCreateInstance:
+    post:
+      summary: Cria instância Evolution API (WHATSAPP-BAILEYS) e configura webhook 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      responses:
+        '200':
+          description: Instância criada/configurada
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro na Evolution API
+
+  /whatsappDeleteInstance:
+    post:
+      summary: Remove instância Evolution API configurada 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      responses:
+        '200':
+          description: Instância removida
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro na Evolution API
+
+  /whatsappGetQRCode:
+    get:
+      summary: Obtém QR Code base64 para pareamento da instância WhatsApp 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      responses:
+        '200':
+          description: QR Code retornado
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro ao obter QR Code
+
+  /whatsappGetStatus:
+    get:
+      summary: Consulta status atual da instância Evolution API 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      responses:
+        '200':
+          description: Status da conexão (`open`, `connecting`, `qrcode`, `disconnected`)
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro ao consultar status
+
+  /whatsappSendTest:
+    post:
+      summary: Envia mensagem de teste via WhatsApp para um número informado 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, message]
+              properties:
+                phone:
+                  type: string
+                message:
+                  type: string
+      responses:
+        '200':
+          description: Mensagem enviada
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro no envio
+
+  /whatsappBroadcast:
+    post:
+      summary: Envia mensagem em massa via WhatsApp para usuários filtrados 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message:
+                  type: string
+                filter:
+                  type: string
+      responses:
+        '200':
+          description: Relatório de broadcast concluído
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro no broadcast
+
+  /migrateToTrial:
+    get:
+      summary: Inspeciona ou migra usuários para trial de 15 dias 🟢
+      parameters:
+        - $ref: '#/components/parameters/AdminKeyParam'
+        - name: mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [check, resetTrial]
+      responses:
+        '200':
+          description: Relatório da simulação ou migração
+        '403':
+          description: adminKey inválida
+        '500':
+          description: Erro na migração
+
+  /testNotification:
+    get:
+      summary: Dispara notificação Push FCM de teste para um userId 🟢
+      description: 'Requisito de segurança validado (`questions.md#pergunta-4`): proteger com Bearer Firebase Auth ID Token (`role === admin`) (🟢).'
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Push de teste enviado
+        '400':
+          description: userId ausente
+        '500':
+          description: Erro ao enviar push
+
+  /calendar/{userId}/{token}:
+    get:
+      summary: Retorna feed iCalendar (.ics) dos plantões do usuário 🟢
+      description: 'Contrato especificado para implementação no backend (`questions.md#pergunta-1`). Valida token em `users/{userId}/private/calendar`.'
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Feed iCalendar (`text/calendar`)
+        '403':
+          description: Token inválido
+        '404':
+          description: Usuário ou configuração de calendário não encontrado
+
+components:
+  parameters:
+    AdminKeyParam:
+      name: adminKey
+      in: query
+      required: true
+      description: 'Chave administrativa fixa (`ac4migrate2026`, exposta em `whatsappService.ts:41` 🔴)'
+      schema:
+        type: string
+  schemas:
+    AsaasWebhookPayload:
+      type: object
+      required: [event, payment]
+      properties:
+        event:
+          type: string
+          example: PAYMENT_CONFIRMED
+        payment:
+          type: object
+          required: [id, value]
+          properties:
+            id:
+              type: string
+            value:
+              type: number
+            customer:
+              type: string
+            customerEmail:
+              type: string
+            email:
+              type: string
+    EvolutionWebhookPayload:
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          example: messages.upsert
+        data:
+          type: object
+          properties:
+            key:
+              type: object
+              properties:
+                remoteJid:
+                  type: string
+                fromMe:
+                  type: boolean
+                id:
+                  type: string
+            message:
+              type: object
+              additionalProperties: true
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string

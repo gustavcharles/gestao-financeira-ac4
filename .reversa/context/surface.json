@@ -1,0 +1,80 @@
+{
+  "generated_at": "2026-12-05T13:18:00Z",
+  "project_root": "c:/Users/Usuario/gestão-financeira-ac4",
+  "languages": [
+    { "name": "TypeScript", "extensions": [".ts", ".tsx"], "file_count": 58 },
+    { "name": "JavaScript", "extensions": [".js", ".mjs"], "file_count": 19 },
+    { "name": "JSON", "extensions": [".json"], "file_count": 11 },
+    { "name": "CSS", "extensions": [".css"], "file_count": 2 },
+    { "name": "YAML", "extensions": [".yml"], "file_count": 2 },
+    { "name": "HTML", "extensions": [".html"], "file_count": 1 }
+  ],
+  "primary_language": "TypeScript",
+  "frameworks": [
+    { "name": "React", "version": "19.2.0", "source": "web-app/package.json" },
+    { "name": "Vite", "version": "7.2.4", "source": "web-app/package.json" },
+    { "name": "React Router DOM", "version": "7.13.0", "source": "web-app/package.json" },
+    { "name": "Tailwind CSS", "version": "3.4.17", "source": "web-app/package.json" },
+    { "name": "vite-plugin-pwa", "version": "1.2.0", "source": "web-app/package.json" },
+    { "name": "Firebase SDK", "version": "12.8.0", "source": "web-app/package.json" },
+    { "name": "Firebase Cloud Functions", "version": "7.2.5", "source": "functions/package.json" },
+    { "name": "Firebase Admin SDK", "version": "13.6.0", "source": "functions/package.json" },
+    { "name": "Google Generative AI", "version": "0.21.0", "source": "functions/package.json" }
+  ],
+  "package_manager": "npm",
+  "entry_points": [
+    { "path": "web-app/index.html", "type": "web_html_entry" },
+    { "path": "web-app/src/main.tsx", "type": "app_entry" },
+    { "path": "web-app/src/App.tsx", "type": "router_entry" },
+    { "path": "web-app/public/firebase-messaging-sw.js", "type": "service_worker_entry" },
+    { "path": "functions/index.js", "type": "serverless_entry" },
+    { "path": "functions/src/whatsappAgent.js", "type": "webhook_agent_entry" }
+  ],
+  "config_files": [
+    "firebase.json",
+    ".firebaserc",
+    "firestore.rules",
+    "firestore.indexes.json",
+    "web-app/vite.config.ts",
+    "web-app/tsconfig.json",
+    "web-app/tsconfig.app.json",
+    "web-app/tailwind.config.js",
+    "web-app/eslint.config.js"
+  ],
+  "ci_cd": [
+    ".github/workflows/firebase-hosting-merge.yml",
+    ".github/workflows/firebase-hosting-pull-request.yml"
+  ],
+  "database_hints": [
+    { "path": "firestore.rules", "type": "firestore_security_rules" },
+    { "path": "firestore.indexes.json", "type": "firestore_composite_indexes" }
+  ],
+  "test_framework": "none_configured",
+  "test_file_count": 1,
+  "modules": [
+    "auth",
+    "dashboard",
+    "transactions",
+    "scales",
+    "subscriptions",
+    "notifications",
+    "whatsapp-agent",
+    "admin-settings"
+  ],
+  "total_files": 148,
+  "organization_suggestion": {
+    "granularity": "hybrid",
+    "rationale": "O sistema combina um módulo de domínio dedicado (scales), rotas centralizadas no App.tsx e endpoints/webhooks serverless em functions/index.js.",
+    "signals": [
+      {
+        "type": "top_level_domain_folders",
+        "evidence": ["web-app/src/modules/scales/"]
+      },
+      {
+        "type": "centralized_routing",
+        "evidence": ["web-app/src/App.tsx", "functions/index.js"]
+      }
+    ],
+    "features": []
+  }
+}

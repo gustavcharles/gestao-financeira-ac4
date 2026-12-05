@@ -1,0 +1,531 @@
+{
+  "generated_at": "2026-12-05T13:24:00Z",
+  "modules": [
+    {
+      "name": "auth",
+      "path": "web-app/src/contexts/AuthContext.tsx",
+      "purpose": "Autenticação Firebase Auth, sincronização em tempo real do perfil no Firestore, proteção de rotas e verificação de expiração de trial/assinatura.",
+      "primary_files": [
+        "web-app/src/contexts/AuthContext.tsx",
+        "web-app/src/components/layout/ProtectedRoute.tsx",
+        "web-app/src/pages/Login.tsx",
+        "web-app/src/pages/Pending.tsx",
+        "web-app/src/pages/Expired.tsx",
+        "web-app/src/hooks/useExpirationCheck.ts"
+      ],
+      "functions": [
+        {
+          "name": "AuthProvider",
+          "file": "web-app/src/contexts/AuthContext.tsx",
+          "params": ["{ children }: { children: React.ReactNode }"],
+          "returns": "JSX.Element",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "ProtectedRoute",
+          "file": "web-app/src/components/layout/ProtectedRoute.tsx",
+          "params": ["{ children, requireAdmin }: { children: React.ReactNode, requireAdmin?: boolean }"],
+          "returns": "JSX.Element",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "useExpirationCheck",
+          "file": "web-app/src/hooks/useExpirationCheck.ts",
+          "params": [],
+          "returns": "void",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "UserProfile",
+          "fields": [
+            { "name": "role", "type": "'admin' | 'user'", "required": true },
+            { "name": "status", "type": "'trial' | 'active' | 'expired' | 'blocked' | 'pending'", "required": true },
+            { "name": "email", "type": "string", "required": true },
+            { "name": "plan", "type": "'trial' | 'annual' | 'monthly' | 'basic' | null", "required": true },
+            { "name": "trialEndsAt", "type": "Timestamp | Date", "required": true },
+            { "name": "subscriptionEndsAt", "type": "Timestamp | Date | null", "required": true },
+            { "name": "paymentId", "type": "string | null", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Novos usuários recebem trial de 15 dias; e-mail gustav.charles@gmail.com recebe role admin e plano anual ativo.",
+          "location": "web-app/src/pages/Login.tsx:67-86",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "E-mails com perfil já expirado não podem criar nova conta trial (anti-abuso).",
+          "location": "web-app/src/pages/Login.tsx:46-61",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "Usuários sem documento de perfil no Firestore sofrem signOut automático em ProtectedRoute.",
+          "location": "web-app/src/components/layout/ProtectedRoute.tsx:23-26",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["firebase"],
+      "algorithms": ["Auto-recuperação de perfil por e-mail quando UID diverge", "Verificação de expiração de trial/assinatura no mount"],
+      "complexity": "medium"
+    },
+    {
+      "name": "dashboard",
+      "path": "web-app/src/pages/Dashboard.tsx",
+      "purpose": "Painel consolidado de saldo, receitas/despesas, ganhos extras AC-4, previsão de despesas, metas de horas extraordinárias e shell de navegação.",
+      "primary_files": [
+        "web-app/src/pages/Dashboard.tsx",
+        "web-app/src/components/dashboard/ExpenseForecastCard.tsx",
+        "web-app/src/components/dashboard/ExtraordinaryHoursCard.tsx",
+        "web-app/src/components/layout/Layout.tsx"
+      ],
+      "functions": [
+        {
+          "name": "Dashboard",
+          "file": "web-app/src/pages/Dashboard.tsx",
+          "params": [],
+          "returns": "JSX.Element",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "ExpenseForecastCard",
+          "file": "web-app/src/components/dashboard/ExpenseForecastCard.tsx",
+          "params": ["{ transactions }: ExpenseForecastCardProps"],
+          "returns": "JSX.Element",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "ExtraordinaryHoursCard",
+          "file": "web-app/src/components/dashboard/ExtraordinaryHoursCard.tsx",
+          "params": ["props: ExtraordinaryHoursCardProps"],
+          "returns": "JSX.Element",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "ExpenseForecastResult",
+          "fields": [
+            { "name": "total", "type": "number", "required": true },
+            { "name": "existingTotal", "type": "number", "required": true },
+            { "name": "pendingRecurringTotal", "type": "number", "required": true },
+            { "name": "nextMonthStr", "type": "string", "required": true },
+            { "name": "hasInstallments", "type": "boolean", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Meta mensal de horas AC-4 é limitada entre 0 e 192 horas (padrão 48h).",
+          "location": "web-app/src/components/dashboard/ExtraordinaryHoursCard.tsx:28-36",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "Previsão do próximo mês soma despesas já lançadas no mês seguinte e recorrentes do mês atual ainda não replicadas.",
+          "location": "web-app/src/components/dashboard/ExpenseForecastCard.tsx:20-49",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "transactions", "scales", "notifications", "admin-settings"],
+      "algorithms": ["Comparativo percentual AC-4 vs mês anterior", "Previsão de despesas recorrentes e parceladas"],
+      "complexity": "medium"
+    },
+    {
+      "name": "transactions",
+      "path": "web-app/src/pages/Transactions.tsx",
+      "purpose": "CRUD em tempo real de receitas e despesas, geração automática de contas recorrentes, parcelamento, cálculo AC-4 e exportação de relatórios PDF.",
+      "primary_files": [
+        "web-app/src/pages/Transactions.tsx",
+        "web-app/src/components/transactions/TransactionForm.tsx",
+        "web-app/src/services/transactions.ts",
+        "web-app/src/hooks/useTransactions.ts",
+        "web-app/src/utils/finance.ts",
+        "web-app/src/components/reports/ReportGenerator.tsx",
+        "web-app/src/utils/report.ts"
+      ],
+      "functions": [
+        {
+          "name": "subscribeTransactions",
+          "file": "web-app/src/services/transactions.ts",
+          "params": ["userId: string", "callback: (data: Transaction[]) => void"],
+          "returns": "Unsubscribe",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "getShiftedReferenceMonth",
+          "file": "web-app/src/utils/finance.ts",
+          "params": ["dateObj: Date", "category: string", "type: 'Receita' | 'Despesa'"],
+          "returns": "string",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "checkRecurringBills",
+          "file": "web-app/src/utils/finance.ts",
+          "params": ["transactions: Transaction[]"],
+          "returns": "Transaction[]",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "generateDetailedReport",
+          "file": "web-app/src/utils/report.ts",
+          "params": ["transactions: Transaction[]", "month: string"],
+          "returns": "void",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "Transaction",
+          "fields": [
+            { "name": "id", "type": "string", "required": false },
+            { "name": "user_id", "type": "string", "required": true },
+            { "name": "tipo", "type": "'Receita' | 'Despesa'", "required": true },
+            { "name": "descricao", "type": "string", "required": true },
+            { "name": "categoria", "type": "string", "required": true },
+            { "name": "valor", "type": "number", "required": true },
+            { "name": "data", "type": "string", "required": true },
+            { "name": "mes_referencia", "type": "string", "required": true },
+            { "name": "status", "type": "'Pago' | 'Recebido' | 'Pendente'", "required": true },
+            { "name": "recorrente", "type": "boolean", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Receitas da categoria AC-4 têm mes_referencia deslocado em +2 meses.",
+          "location": "web-app/src/utils/finance.ts:42-56",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "Parcelamento gera de 2 a 36 lançamentos mensais consecutivos e é mutuamente exclusivo com recorrência.",
+          "location": "web-app/src/components/transactions/TransactionForm.tsx:139-157, 379-415",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "scales", "admin-settings", "firebase"],
+      "algorithms": ["Replicação automática de contas recorrentes", "Cálculo de plantões AC-4 com virada noturna", "Geração de PDF com gráficos de barras simulados"],
+      "complexity": "high"
+    },
+    {
+      "name": "scales",
+      "path": "web-app/src/modules/scales",
+      "purpose": "Gestão de escalas regulares e plantões avulsos, cálculo de tarifas AC-4 por vigência/horário, geração de receita financeira e assinatura iCal.",
+      "primary_files": [
+        "web-app/src/modules/scales/types/index.ts",
+        "web-app/src/modules/scales/utils/ac4Calculator.ts",
+        "web-app/src/modules/scales/utils/generator.ts",
+        "web-app/src/modules/scales/services/scaleService.ts",
+        "web-app/src/modules/scales/services/calendarService.ts",
+        "web-app/src/modules/scales/hooks/useScales.ts",
+        "web-app/src/modules/scales/pages/ScalesPage.tsx"
+      ],
+      "functions": [
+        {
+          "name": "generateShifts",
+          "file": "web-app/src/modules/scales/utils/generator.ts",
+          "params": ["scale: ShiftScale", "rangeStart: Date", "rangeEnd: Date"],
+          "returns": "ShiftEvent[]",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "calculateShiftValue",
+          "file": "web-app/src/modules/scales/utils/ac4Calculator.ts",
+          "params": ["start: Date", "end: Date", "rates?: AC4Rates"],
+          "returns": "number",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "getShiftsForPeriod",
+          "file": "web-app/src/modules/scales/services/scaleService.ts",
+          "params": ["userId: string", "start: Date", "end: Date"],
+          "returns": "Promise<ShiftEvent[]>",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "ShiftScale",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "userId", "type": "string", "required": true },
+            { "name": "category", "type": "'AC-4' | 'Diário' | 'Suplementar' | 'Troca' | 'Outros'", "required": true },
+            { "name": "patternType", "type": "'12x36' | '24x72' | '6x18' | '24x96' | 'custom'", "required": true },
+            { "name": "startDate", "type": "Timestamp", "required": true },
+            { "name": "isActive", "type": "boolean", "required": true }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "ShiftEvent",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "userId", "type": "string", "required": true },
+            { "name": "scaleId", "type": "string", "required": true },
+            { "name": "date", "type": "string", "required": true },
+            { "name": "status", "type": "'scheduled' | 'confirmed' | 'completed' | 'canceled'", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Tarifa AC-4 distingue horário noturno (22h-04h59) e diurno, com dia operacional anterior para madrugadas e reajuste vigente a partir de 01/07/2026.",
+          "location": "web-app/src/modules/scales/utils/ac4Calculator.ts:18-138",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "Nova escala na categoria AC-4 com valor > 0 oferece geração automática de receita Pendente com mês de referência +2.",
+          "location": "web-app/src/modules/scales/pages/ScalesPage.tsx:157-223",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "transactions", "firebase"],
+      "algorithms": ["Geração cíclica de plantões com merge de overrides", "Cálculo hora a hora AC-4 por vigência e dia operacional"],
+      "complexity": "high"
+    },
+    {
+      "name": "subscriptions",
+      "path": "web-app/src/pages/Plans.tsx",
+      "purpose": "Planos de assinatura, banner de trial, webhook de confirmação Asaas e sincronização via Google Sheets.",
+      "primary_files": [
+        "web-app/src/pages/Plans.tsx",
+        "web-app/src/components/TrialBanner.tsx",
+        "web-app/src/services/sheetsSync.ts",
+        "functions/index.js"
+      ],
+      "functions": [
+        {
+          "name": "asaasWebhook",
+          "file": "functions/index.js",
+          "params": ["req", "res"],
+          "returns": "Promise<void>",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "syncPaymentsFromSheets",
+          "file": "web-app/src/services/sheetsSync.ts",
+          "params": [],
+          "returns": "Promise<SyncResult>",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "AsaasWebhookPayload",
+          "fields": [
+            { "name": "event", "type": "string", "required": true },
+            { "name": "payment.id", "type": "string", "required": true },
+            { "name": "payment.value", "type": "number", "required": true },
+            { "name": "payment.customer", "type": "string", "required": false }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Webhook Asaas mapeia <= R$10 para basic (31d), > R$100 para annual (366d) e intermediários para monthly (31d), somando ao vencimento futuro se houver.",
+          "location": "functions/index.js:105-140",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "whatsapp-agent", "firebase"],
+      "algorithms": ["Extensão acumulativa de vencimento de assinatura", "Sincronização idempotente via paymentId"],
+      "complexity": "medium"
+    },
+    {
+      "name": "notifications",
+      "path": "web-app/src/hooks/usePushNotifications.ts",
+      "purpose": "Alertas de contas a vencer, gestão de tokens FCM Web Push e lembretes agendados/reativos de plantões via Push e WhatsApp.",
+      "primary_files": [
+        "web-app/src/services/alertService.ts",
+        "web-app/src/hooks/usePushNotifications.ts",
+        "web-app/src/components/ui/NotificationList.tsx",
+        "web-app/public/firebase-messaging-sw.js",
+        "functions/index.js"
+      ],
+      "functions": [
+        {
+          "name": "sendShiftReminders",
+          "file": "functions/index.js",
+          "params": [],
+          "returns": "Promise<void>",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "onShiftConfirmed",
+          "file": "functions/index.js",
+          "params": ["event"],
+          "returns": "Promise<void>",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "usePushNotifications",
+          "file": "web-app/src/hooks/usePushNotifications.ts",
+          "params": [],
+          "returns": "object",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "DueBill",
+          "fields": [
+            { "name": "id", "type": "string", "required": true },
+            { "name": "description", "type": "string", "required": true },
+            { "name": "amount", "type": "number", "required": true },
+            { "name": "dueDate", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "NotificationHistoryLock",
+          "fields": [
+            { "name": "sentAt", "type": "Timestamp", "required": true },
+            { "name": "userId", "type": "string", "required": true },
+            { "name": "shiftId", "type": "string", "required": true },
+            { "name": "type", "type": "'push' | 'whatsapp'", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "sendShiftReminders roda às 07:00 e 19:00 BRT em janela de 36h usando notification_history como lock idempotente e removendo tokens FCM inválidos.",
+          "location": "functions/index.js:161-394",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "scales", "whatsapp-agent", "firebase"],
+      "algorithms": ["Idempotência distribuída por documento de lock no Firestore", "Deduplicação de plantões por usuário/horário/nome"],
+      "complexity": "high"
+    },
+    {
+      "name": "whatsapp-agent",
+      "path": "functions/src/whatsappAgent.js",
+      "purpose": "Agente IA conversacional no WhatsApp via Evolution API e OpenRouter/Gemini para registro multimodal de transações e consultas de resumo.",
+      "primary_files": [
+        "functions/src/whatsappAgent.js",
+        "web-app/src/services/whatsappService.ts",
+        "functions/index.js"
+      ],
+      "functions": [
+        {
+          "name": "whatsappAgentWebhook",
+          "file": "functions/src/whatsappAgent.js",
+          "params": ["req", "res"],
+          "returns": "Promise<void>",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "callOpenRouter",
+          "file": "functions/src/whatsappAgent.js",
+          "params": ["apiKey", "messages"],
+          "returns": "Promise<string>",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "findUserByPhone",
+          "file": "functions/src/whatsappAgent.js",
+          "params": ["rawPhone"],
+          "returns": "Promise<object|null>",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "WhatsAppConfig",
+          "fields": [
+            { "name": "baseUrl", "type": "string", "required": true },
+            { "name": "apiKey", "type": "string", "required": true },
+            { "name": "instanceName", "type": "string", "required": true },
+            { "name": "enabled", "type": "boolean", "required": true },
+            { "name": "status", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Plano basic não pode usar o agente WhatsApp (apenas trial, monthly e annual).",
+          "location": "functions/src/whatsappAgent.js:437-448",
+          "confidence": "confirmed"
+        },
+        {
+          "description": "Fallback automático entre 4 modelos OpenRouter (Gemini 2.5 Flash, 3.5 Flash, 3.1 Flash Lite e Gemma 4) com espera de 2s em HTTP 429.",
+          "location": "functions/src/whatsappAgent.js:9-15, 252-307",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "transactions", "admin-settings", "firebase"],
+      "algorithms": ["Resolução de telefone brasileiro com/sem 9o dígito", "Extração multimodal (texto, áudio, imagem) com fallback de LLMs"],
+      "complexity": "high"
+    },
+    {
+      "name": "admin-settings",
+      "path": "web-app/src/pages/Admin.tsx",
+      "purpose": "Painel administrativo SaaS (MRR/ARR, gestão de usuários, Evolution API, feedbacks) e configurações pessoais do usuário.",
+      "primary_files": [
+        "web-app/src/pages/Admin.tsx",
+        "web-app/src/pages/Config.tsx",
+        "web-app/src/services/settings.ts",
+        "web-app/src/hooks/useSettings.ts",
+        "web-app/src/services/feedbackService.ts",
+        "web-app/src/components/ui/FeedbackModal.tsx"
+      ],
+      "functions": [
+        {
+          "name": "subscribeSettings",
+          "file": "web-app/src/services/settings.ts",
+          "params": ["userId: string", "callback: (settings: UserSettings) => void"],
+          "returns": "Unsubscribe",
+          "confidence": "confirmed"
+        },
+        {
+          "name": "saveFeedback",
+          "file": "web-app/src/services/feedbackService.ts",
+          "params": ["feedback: Omit<AppFeedback, 'createdAt'>"],
+          "returns": "Promise<{ success: boolean }>",
+          "confidence": "confirmed"
+        }
+      ],
+      "entities": [
+        {
+          "name": "UserSettings",
+          "fields": [
+            { "name": "categories", "type": "{ Receita: CategoryItem[]; Despesa: CategoryItem[] }", "required": true },
+            { "name": "theme", "type": "'blue' | 'green' | 'purple'", "required": false },
+            { "name": "darkMode", "type": "boolean", "required": false },
+            { "name": "ac4MonthlyGoal", "type": "number", "required": false }
+          ],
+          "confidence": "confirmed"
+        },
+        {
+          "name": "AppFeedback",
+          "fields": [
+            { "name": "rating", "type": "number", "required": true },
+            { "name": "comment", "type": "string", "required": true },
+            { "name": "userId", "type": "string", "required": true },
+            { "name": "userEmail", "type": "string", "required": true },
+            { "name": "platform", "type": "string", "required": true }
+          ],
+          "confidence": "confirmed"
+        }
+      ],
+      "business_rules": [
+        {
+          "description": "Edição manual de plano pelo admin grava planIsManual=true para evitar sobrescrita pelo syncPaymentsFromSheets.",
+          "location": "web-app/src/pages/Admin.tsx:78-80",
+          "confidence": "confirmed"
+        }
+      ],
+      "dependencies": ["auth", "subscriptions", "whatsapp-agent", "notifications", "transactions", "firebase"],
+      "algorithms": ["Smart Merge e auto-migração de categorias legadas", "Cálculo de MRR/ARR por distribuição de planos"],
+      "complexity": "medium"
+    }
+  ]
+}

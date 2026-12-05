@@ -176,7 +176,8 @@ export const ScaleForm: React.FC<ScaleFormProps> = ({
     const estimatedBreakdown = useMemo(() => {
         if (category !== 'AC-4') return null;
 
-        const targetDates = isOneOff && !isEditingMode ? selectedDates : [startDate];
+        const rawDates = isOneOff && !isEditingMode ? selectedDates : [startDate];
+        const targetDates = Array.from(new Set(rawDates.filter(Boolean)));
         const startH = useCustomTime ? customStartTime : selectedShiftType.startTime;
         const endH = useCustomTime ? customEndTime : selectedShiftType.endTime;
 
@@ -237,30 +238,34 @@ export const ScaleForm: React.FC<ScaleFormProps> = ({
         }
     };
 
-    const handleAddDateChip = () => {
-        if (!startDate) return;
+    const handleAddDateRow = () => {
         setSelectedDates(prev => {
-            if (prev.includes(startDate)) return prev;
-            return [...prev, startDate].sort();
+            const validPrev = prev.filter(Boolean);
+            const lastStr = validPrev[validPrev.length - 1] || startDate || format(new Date(), 'yyyy-MM-dd');
+            let candidate = addDays(parseLocalDate(lastStr), 1);
+            let candidateStr = format(candidate, 'yyyy-MM-dd');
+            while (validPrev.includes(candidateStr)) {
+                candidate = addDays(candidate, 1);
+                candidateStr = format(candidate, 'yyyy-MM-dd');
+            }
+            return [...prev, candidateStr];
         });
     };
 
-    const handleRemoveDateChip = (dateToRemove: string) => {
+    const handleDateRowChange = (index: number, nextDate: string) => {
+        setSelectedDates(prev => prev.map((d, idx) => (idx === index ? nextDate : d)));
+        if (index === 0 && nextDate) {
+            setStartDate(nextDate);
+        }
+    };
+
+    const handleRemoveDateRow = (index: number) => {
         setSelectedDates(prev => {
             if (prev.length <= 1) return prev;
-            const next = prev.filter(d => d !== dateToRemove);
-            if (startDate === dateToRemove && next[0]) {
-                setStartDate(next[0]);
-            }
+            const next = prev.filter((_, idx) => idx !== index);
+            if (next[0]) setStartDate(next[0]);
             return next;
         });
-    };
-
-    const handleSingleDateInputChange = (nextDate: string) => {
-        setStartDate(nextDate);
-        if (isOneOff && !isEditingMode && selectedDates.length <= 1 && nextDate) {
-            setSelectedDates([nextDate]);
-        }
     };
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -271,8 +276,9 @@ export const ScaleForm: React.FC<ScaleFormProps> = ({
         const finalPatternType: ScalePatternType = isOneOff ? 'custom' : patternType;
         const resolvedName = name.trim() || autoName;
 
-        const datesToCreate = isOneOff && !isEditingMode && selectedDates.length > 0
-            ? selectedDates
+        const uniqueSelected = Array.from(new Set(selectedDates.filter(Boolean))).sort();
+        const datesToCreate = isOneOff && !isEditingMode && uniqueSelected.length > 0
+            ? uniqueSelected
             : [startDate];
 
         const payloadList: Omit<ShiftScale, 'id' | 'createdAt' | 'updatedAt'>[] = datesToCreate.map(dateStr => {
@@ -498,56 +504,54 @@ export const ScaleForm: React.FC<ScaleFormProps> = ({
             {/* Ponto 4 & 7: Data(s) com prévia de ciclo ou múltiplas datas */}
             <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-2">
-                    {isOneOff ? 'Data do Plantão' : 'Primeiro dia de plantão do ciclo'}
+                    {isOneOff
+                        ? selectedDates.length > 1 && !isEditingMode
+                            ? 'Datas dos Plantões'
+                            : 'Data do Plantão'
+                        : 'Primeiro dia de plantão do ciclo'}
                 </label>
 
-                <div className="flex gap-2">
+                {isOneOff && !isEditingMode ? (
+                    <div className="space-y-2">
+                        {selectedDates.map((dStr, idx) => (
+                            <div key={idx} className="flex gap-2 items-center">
+                                <input
+                                    type="date"
+                                    value={dStr}
+                                    onChange={(e) => handleDateRowChange(idx, e.target.value)}
+                                    required
+                                    className="flex-1 rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700/70 dark:text-white text-sm p-2.5 min-h-[44px]"
+                                />
+                                {selectedDates.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemoveDateRow(idx)}
+                                        aria-label="Remover data"
+                                        className="p-2.5 rounded-xl text-gray-500 hover:text-red-500 hover:bg-red-50 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-900/20 border border-gray-200 dark:border-slate-600 min-h-[44px]"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+
+                        <button
+                            type="button"
+                            onClick={handleAddDateRow}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 min-h-[40px]"
+                        >
+                            <Plus className="w-4 h-4" />
+                            <span>Outro dia</span>
+                        </button>
+                    </div>
+                ) : (
                     <input
                         type="date"
                         value={startDate}
-                        onChange={(e) => handleSingleDateInputChange(e.target.value)}
+                        onChange={(e) => setStartDate(e.target.value)}
                         required
-                        className="flex-1 rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700/70 dark:text-white text-sm p-2.5 min-h-[44px]"
+                        className="block w-full rounded-xl border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700/70 dark:text-white text-sm p-2.5 min-h-[44px]"
                     />
-
-                    {isOneOff && !isEditingMode && (
-                        <button
-                            type="button"
-                            onClick={handleAddDateChip}
-                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 min-h-[44px] whitespace-nowrap"
-                        >
-                            <Plus className="w-4 h-4" />
-                            <span>+ Dia</span>
-                        </button>
-                    )}
-                </div>
-
-                {/* Chips de múltiplas datas no modo Plantão Avulso */}
-                {isOneOff && !isEditingMode && selectedDates.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {selectedDates.map((dStr) => {
-                            const formatted = format(parseLocalDate(dStr), 'dd/MM/yyyy');
-                            const canRemove = selectedDates.length > 1;
-                            return (
-                                <span
-                                    key={dStr}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-100 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-700/60"
-                                >
-                                    <span>{formatted}</span>
-                                    {canRemove && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveDateChip(dStr)}
-                                            aria-label={`Remover ${formatted}`}
-                                            className="p-0.5 rounded-full hover:bg-indigo-200 dark:hover:bg-indigo-800"
-                                        >
-                                            <X className="w-3 h-3" />
-                                        </button>
-                                    )}
-                                </span>
-                            );
-                        })}
-                    </div>
                 )}
 
                 {/* Prévia visual das próximas datas (Escala Fixa) */}

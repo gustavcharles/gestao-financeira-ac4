@@ -12,98 +12,144 @@ const { whatsappAgentWebhook } = require("./src/whatsappAgent");
 exports.whatsappAgentWebhook = whatsappAgentWebhook;
 
 /**
- * Webhook do Asaas para processar pagamentos e renováveis automaticamente.
+ * Resolve o e-mail do cliente a partir do payload ou da API do Asaas.
+ * @param {object} payment - Objeto payment enviado pelo webhook do Asaas.
+ * @returns {Promise<string|null>}
+ */
+async function resolveAsaasEmail(payment) {
+    let email = payment?.customerEmail || payment?.email || null;
+
+    if (!email && payment?.customer) {
+        let asaasApiKey = process.env.ASAAS_API_KEY;
+
+        if (!asaasApiKey) {
+            const asaasConfigSnap = await db.collection("app_config").doc("asaas").get();
+            if (asaasConfigSnap.exists) {
+                asaasApiKey = asaasConfigSnap.data().apiKey;
+            }
+        }
+
+        if (asaasApiKey) {
+            try {
+                const response = await fetch(`https://api.asaas.com/v3/customers/${payment.customer}`, {
+                    method: 'GET',
+                    headers: {
+                        'access_token': asaasApiKey,
+                        'Content-Type': 'application/json'
+                    }
+                });
+                if (response.ok) {
+                    const customerData = await response.json();
+                    email = customerData.email || null;
+                    console.log(`[asaasWebhook] Email recuperado via API para ${payment.customer}: ${email}`);
+                } else {
+                    console.error(`[asaasWebhook] Falha API Asaas. Status: ${response.status}`);
+                }
+            } catch (err) {
+                console.error('[asaasWebhook] Erro requisição API Asaas:', err);
+            }
+        } else {
+            console.error('[asaasWebhook] Chave da API do Asaas não encontrada nas variáveis de ambiente nem no Firestore.');
+        }
+    }
+
+    return email;
+}
+
+const OVERDUE_GRACE_DAYS = 5;
+
+/**
+ * Webhook do Asaas para processar pagamentos, inadimplência (carência 5d) e estornos.
  * URL: https://us-central1-<project-id>.cloudfunctions.net/asaasWebhook
  */
 exports.asaasWebhook = onRequest(
     { region: "us-central1" },
     async (req, res) => {
-        // O Asaas envia um POST com o corpo do evento
-        const { event, payment } = req.body;
-        
+        const { event, payment } = req.body || {};
+
         console.log(`[asaasWebhook] Evento recebido: ${event}`, {
             paymentId: payment?.id,
             customer: payment?.customer,
-            value: payment?.value
+            value: payment?.value,
+            dueDate: payment?.dueDate
         });
 
-        // 1. Validar se é um evento de pagamento confirmado
-        if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
-            let email = payment.customerEmail || payment.email;
-            
-            // O Asaas parou de enviar o email no payload de alguns eventos.
-            // Buscar diretamente na API caso tenhamos o ID do customer.
-            if (!email && payment.customer) {
-                let asaasApiKey = process.env.ASAAS_API_KEY;
-                
-                // Fallback: tentar buscar a API Key no Firestore
-                if (!asaasApiKey) {
-                    const asaasConfigSnap = await db.collection("app_config").doc("asaas").get();
-                    if (asaasConfigSnap.exists) {
-                        asaasApiKey = asaasConfigSnap.data().apiKey;
-                    }
-                }
+        const isConfirmedEvent = event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED';
+        const isOverdueEvent = event === 'PAYMENT_OVERDUE';
+        const isRevokeEvent = event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED';
 
-                if (asaasApiKey) {
-                    try {
-                        const response = await fetch(`https://api.asaas.com/v3/customers/${payment.customer}`, {
-                            method: 'GET',
-                            headers: {
-                                'access_token': asaasApiKey,
-                                'Content-Type': 'application/json'
-                            }
-                        });
-                        if (response.ok) {
-                            const customerData = await response.json();
-                            email = customerData.email;
-                            console.log(`[asaasWebhook] Email recuperado via API para ${payment.customer}: ${email}`);
-                        } else {
-                            console.error(`[asaasWebhook] Falha API Asaas. Status: ${response.status}`);
-                        }
-                    } catch (err) {
-                        console.error('[asaasWebhook] Erro requisição API Asaas:', err);
-                    }
-                } else {
-                    console.error('[asaasWebhook] Chave da API do Asaas não encontrada nas variáveis de ambiente nem no Firestore.');
-                }
-            }
+        if (!isConfirmedEvent && !isOverdueEvent && !isRevokeEvent) {
+            console.log(`[asaasWebhook] Evento ignorado: ${event}`);
+            res.status(200).send('Evento ignorado');
+            return;
+        }
 
-            if (!email) {
-                console.error('[asaasWebhook] Pagamento sem e-mail e sem acesso à API:', payment.id);
-                res.status(400).send('E-mail não identificado no pagamento');
-                return;
-            }
+        const email = await resolveAsaasEmail(payment);
+        if (!email) {
+            console.error('[asaasWebhook] Pagamento sem e-mail e sem acesso à API:', payment?.id);
+            res.status(isConfirmedEvent ? 400 : 200).send('E-mail não identificado no pagamento');
+            return;
+        }
 
-            // 2. Buscar o usuário pelo e-mail
-            const userSnap = await db.collection('users')
-                .where('email', '==', email.toLowerCase())
-                .limit(1)
-                .get();
+        const userSnap = await db.collection('users')
+            .where('email', '==', email.toLowerCase())
+            .limit(1)
+            .get();
 
-            if (userSnap.empty) {
-                // E-mail não encontrado: Avisar Admin conforme solicitado pelo usuário
+        if (userSnap.empty) {
+            if (isConfirmedEvent) {
                 const errorMsg = `⚠️ *WEBHOOK ASAAS: ERRO*\n\n` +
                     `Pagamento confirmado para o e-mail: *${email}*\n` +
-                    `Valor: R$ ${payment.value}\n` +
-                    `ID: ${payment.id}\n\n` +
+                    `Valor: R$ ${payment?.value}\n` +
+                    `ID: ${payment?.id}\n\n` +
                     `*PROBLEMA:* Usuário não encontrado no banco de dados do App. Verifique manualmente.`;
-                
+
                 console.error(`[asaasWebhook] Usuário não encontrado para o e-mail: ${email}`);
-                
-                // Enviar para o número do Admin (Gustavo)
                 await sendWhatsAppMessage('5562982755654', errorMsg);
-                
                 res.status(404).send('Usuário não encontrado');
                 return;
             }
 
-            const userDoc = userSnap.docs[0];
-            const userId = userDoc.id;
-            const userData = userDoc.data();
+            console.log(`[asaasWebhook] Usuário não encontrado para evento ${event}: ${email}`);
+            res.status(200).send('Usuário não encontrado');
+            return;
+        }
 
-            // 3. Mapear o plano com base no valor
-            let plan = 'monthly'; // Padrão
-            let daysToAdd = 31;   // Segurança de 1 dia extra
+        const userDoc = userSnap.docs[0];
+        const userId = userDoc.id;
+        const userData = userDoc.data();
+        const now = new Date();
+
+        // 1. Pagamento confirmado/recebido (com idempotência por payment.id)
+        if (isConfirmedEvent) {
+            if (payment?.id && userData.paymentId === payment.id) {
+                console.log(`[asaasWebhook] Pagamento ${payment.id} já processado em users/${userId}. Ignorando duplicata.`);
+                res.status(200).json({ success: true, duplicate: true, paymentId: payment.id });
+                return;
+            }
+
+            if (payment?.id) {
+                try {
+                    await db.collection('processed_payments').doc(String(payment.id)).create({
+                        userId,
+                        email: email.toLowerCase(),
+                        event,
+                        value: payment.value ?? null,
+                        processedAt: admin.firestore.Timestamp.fromDate(now)
+                    });
+                } catch (lockErr) {
+                    const msg = lockErr?.message || '';
+                    if (lockErr?.code === 6 || msg.includes('ALREADY_EXISTS')) {
+                        console.log(`[asaasWebhook] Lock já existente para payment ${payment.id} (${event}). Ignorando duplicata.`);
+                        res.status(200).json({ success: true, duplicate: true, paymentId: payment.id });
+                        return;
+                    }
+                    throw lockErr;
+                }
+            }
+
+            let plan = 'monthly';
+            let daysToAdd = 31;
 
             if (payment.value <= 10.00) {
                 plan = 'basic';
@@ -112,16 +158,12 @@ exports.asaasWebhook = onRequest(
                 daysToAdd = 366;
             }
 
-            // 4. Calcular nova data de expiração (Justo: a partir do vencimento antigo se for no futuro)
-            const now = new Date();
             let baseDate = now;
-
             if (userData.subscriptionEndsAt) {
-                const currentExpiry = userData.subscriptionEndsAt.toDate ? 
-                    userData.subscriptionEndsAt.toDate() : 
+                const currentExpiry = userData.subscriptionEndsAt.toDate ?
+                    userData.subscriptionEndsAt.toDate() :
                     new Date(userData.subscriptionEndsAt);
-                
-                // Se ainda tiver tempo sobrando, soma ao vencimento antigo
+
                 if (currentExpiry > now) {
                     baseDate = currentExpiry;
                 }
@@ -129,7 +171,6 @@ exports.asaasWebhook = onRequest(
 
             const newExpiry = new Date(baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
 
-            // 5. Atualizar perfil do usuário
             await db.collection('users').doc(userId).update({
                 status: 'active',
                 plan: plan,
@@ -140,11 +181,60 @@ exports.asaasWebhook = onRequest(
 
             console.log(`[asaasWebhook] Sucesso: Usuário ${email} renovado como ${plan} até ${newExpiry.toISOString()}`);
             res.status(200).json({ success: true, user: email, plan, expiresAt: newExpiry });
-        } else {
-            // Outros eventos (vencimento, deleção, etc) apenas logamos por enquanto
-            console.log(`[asaasWebhook] Evento ignora: ${event}`);
-            res.status(200).send('Evento ignorado');
+            return;
         }
+
+        // Preserva contas administrativas em eventos de inadimplência/estorno
+        if (userData.role === 'admin') {
+            console.log(`[asaasWebhook] Admin ${email} preservado no evento ${event}.`);
+            res.status(200).json({ success: true, preservedAdmin: true });
+            return;
+        }
+
+        // 2. Inadimplência (PAYMENT_OVERDUE): carência de 5 dias a partir do vencimento
+        if (isOverdueEvent) {
+            const graceMs = OVERDUE_GRACE_DAYS * 24 * 60 * 60 * 1000;
+            const dueBase = payment?.dueDate
+                ? new Date(`${payment.dueDate}T23:59:59-03:00`)
+                : now;
+            const graceEndsAt = new Date(dueBase.getTime() + graceMs);
+
+            if (graceEndsAt <= now) {
+                await db.collection('users').doc(userId).update({
+                    status: 'expired',
+                    subscriptionEndsAt: admin.firestore.Timestamp.fromDate(graceEndsAt),
+                    lastOverduePaymentId: payment?.id || null,
+                    lastSyncAt: admin.firestore.Timestamp.fromDate(now)
+                });
+                console.log(`[asaasWebhook] Usuário ${email} expirado após carência de ${OVERDUE_GRACE_DAYS}d (payment ${payment?.id}).`);
+                res.status(200).json({ success: true, user: email, status: 'expired', graceEndsAt });
+                return;
+            }
+
+            const currentExpiry = userData.subscriptionEndsAt
+                ? (userData.subscriptionEndsAt.toDate ? userData.subscriptionEndsAt.toDate() : new Date(userData.subscriptionEndsAt))
+                : null;
+            const cappedExpiry = (!currentExpiry || currentExpiry > graceEndsAt) ? graceEndsAt : currentExpiry;
+
+            await db.collection('users').doc(userId).update({
+                subscriptionEndsAt: admin.firestore.Timestamp.fromDate(cappedExpiry),
+                lastOverduePaymentId: payment?.id || null,
+                lastSyncAt: admin.firestore.Timestamp.fromDate(now)
+            });
+
+            console.log(`[asaasWebhook] Usuário ${email} em carência (${OVERDUE_GRACE_DAYS}d) até ${cappedExpiry.toISOString()}.`);
+            res.status(200).json({ success: true, user: email, status: userData.status, graceEndsAt: cappedExpiry });
+            return;
+        }
+
+        // 3. Estorno / Chargeback: bloqueio imediato
+        await db.collection('users').doc(userId).update({
+            status: 'expired',
+            subscriptionEndsAt: admin.firestore.Timestamp.fromDate(now),
+            lastSyncAt: admin.firestore.Timestamp.fromDate(now)
+        });
+        console.log(`[asaasWebhook] Usuário ${email} expirado imediatamente por ${event} (payment ${payment?.id}).`);
+        res.status(200).json({ success: true, user: email, status: 'expired', event });
     }
 );
 
